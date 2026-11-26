@@ -37,9 +37,28 @@ typedef struct queue {
 } queue_t;
 
 typedef struct {
+	int x;
+	int y;
+} traffic_ligts_placeholder_t;
+
+typedef struct {
 	int entryLanes;
 	int exitLanes;
 	int trafficLights;
+	traffic_ligts_placeholder_t trafficLightsPlaceholder;
+	union {
+		struct {
+			int xCordOfEntry;
+			int maxYCordOfEntry;
+			int minYCordOfEntry;
+		};
+		struct {
+			int yCordOfEntry;
+			int maxXCordOfEntry;
+			int minXCordOfEntry;
+		};
+	};
+	int distanceFromEntry;
 	queue_t carsQueue;
 } direction_t;
 
@@ -50,8 +69,6 @@ typedef struct {
 	direction_t west;
 
 } intersection_t;
-
-
 
 typedef struct probabilityForCar {
 	char northEntry;
@@ -198,29 +215,44 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 	int centrumX = WIDTH / 2;
 	int centrumY = HEIGHT / 2;
 	
-	int xCordOfWesternEntry = centrumX - maxValue(intersection->north.entryLanes, intersection->south.exitLanes) * LANE_WIDTH;
-	int xCordOfEasternEntry = centrumX + maxValue(intersection->south.entryLanes, intersection->north.exitLanes) * LANE_WIDTH;
-	int yCordOfNorthernEntry = centrumY - maxValue(intersection->east.entryLanes, intersection->west.exitLanes) * LANE_WIDTH;
-	int yCordOfSouthernEntry = centrumY + maxValue(intersection->west.entryLanes, intersection->east.exitLanes) * LANE_WIDTH;
+	intersection->west.xCordOfEntry = centrumX - maxValue(intersection->north.entryLanes, intersection->south.exitLanes) * LANE_WIDTH;
+	intersection->east.xCordOfEntry = centrumX + maxValue(intersection->south.entryLanes, intersection->north.exitLanes) * LANE_WIDTH;
+	intersection->north.yCordOfEntry = centrumY - maxValue(intersection->east.entryLanes, intersection->west.exitLanes) * LANE_WIDTH;
+	intersection->south.yCordOfEntry = centrumY + maxValue(intersection->west.entryLanes, intersection->east.exitLanes) * LANE_WIDTH;
 
-	int maxYCordOfWesternEntry = centrumY - intersection->west.exitLanes * LANE_WIDTH;
-	int maxYCordOfEasternEntry = centrumY - intersection->east.entryLanes * LANE_WIDTH;
-	int minYCordOfWesternEntry = centrumY + intersection->west.entryLanes * LANE_WIDTH;
-	int minYCordOfEasternEntry = centrumY + intersection->east.exitLanes * LANE_WIDTH;
-	int maxXCordOfNorthernEntry = centrumX + intersection->north.exitLanes * LANE_WIDTH;
-	int maxXCordOfSouthernEntry = centrumX + intersection->south.entryLanes * LANE_WIDTH;
-	int minXCordOfNorthernEntry = centrumX - intersection->north.entryLanes * LANE_WIDTH;
-	int minXCordOfSouthernEntry = centrumX - intersection->south.exitLanes * LANE_WIDTH;
+	intersection->west.maxYCordOfEntry = centrumY - intersection->west.exitLanes * LANE_WIDTH;
+	intersection->east.maxYCordOfEntry = centrumY - intersection->east.entryLanes * LANE_WIDTH;
+	intersection->west.minYCordOfEntry = centrumY + intersection->west.entryLanes * LANE_WIDTH;
+	intersection->east.minYCordOfEntry = centrumY + intersection->east.exitLanes * LANE_WIDTH;
+	intersection->north.maxXCordOfEntry = centrumX + intersection->north.exitLanes * LANE_WIDTH;
+	intersection->south.maxXCordOfEntry = centrumX + intersection->south.entryLanes * LANE_WIDTH;
+	intersection->north.minXCordOfEntry = centrumX - intersection->north.entryLanes * LANE_WIDTH;
+	intersection->south.minXCordOfEntry = centrumX - intersection->south.exitLanes * LANE_WIDTH;
+
+	intersection->north.distanceFromEntry = intersection->north.yCordOfEntry;
+	intersection->south.distanceFromEntry = HEIGHT - intersection->south.yCordOfEntry;
+	intersection->west.distanceFromEntry = intersection->south.xCordOfEntry;
+	intersection->east.distanceFromEntry = WIDTH - intersection->east.xCordOfEntry;
+
+	intersection->north.trafficLightsPlaceholder.x = centrumX - intersection->north.entryLanes * LANE_WIDTH - 1;
+	intersection->north.trafficLightsPlaceholder.y = intersection->north.yCordOfEntry - 1;
+	intersection->east.trafficLightsPlaceholder.x = intersection->east.xCordOfEntry +1;
+	intersection->east.trafficLightsPlaceholder.y = centrumY - intersection->east.entryLanes * LANE_WIDTH - 1;
+	intersection->south.trafficLightsPlaceholder.x = centrumX + intersection->south.entryLanes * LANE_WIDTH + 1;
+	intersection->south.trafficLightsPlaceholder.y = intersection->south.yCordOfEntry + 1;
+	intersection->west.trafficLightsPlaceholder.x = intersection->west.xCordOfEntry - 1;
+	intersection->west.trafficLightsPlaceholder.y = centrumY + intersection->west.entryLanes * LANE_WIDTH + 1;
+
 
 	for (int y = 0; y < HEIGHT; y++) {
 		for (int x = 0; x < WIDTH; x++) {
-			if ((y == centrumY) && ((x < xCordOfWesternEntry) || (x>xCordOfEasternEntry))) {
+			if ((y == centrumY) && ((x < intersection->west.xCordOfEntry) || (x>intersection->east.xCordOfEntry))) {
 				screen[y][x] = '=';
 			}
-			else if ((x == centrumX) && ((y < yCordOfNorthernEntry) || (y > yCordOfSouthernEntry))) {
+			else if ((x == centrumX) && ((y < intersection->north.yCordOfEntry) || (y > intersection->south.yCordOfEntry))) {
 				screen[y][x] = '|';
 			}
-			else if ((y > maxYCordOfEasternEntry && y < minYCordOfEasternEntry) && y!=centrumY && x<xCordOfWesternEntry) {
+			else if ((y > intersection->east.maxYCordOfEntry && y < intersection->east.minYCordOfEntry) && y!=centrumY && x<intersection->west.xCordOfEntry) {
 				if (y % 2 == 0) {
 					screen[y][x] = '-';
 				}
@@ -228,7 +260,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 					screen[y][x] = ' ';
 				}
 			}
-			else if ((y == maxYCordOfEasternEntry || y == minYCordOfEasternEntry) && y != centrumY && x < xCordOfWesternEntry) {
+			else if ((y == intersection->east.maxYCordOfEntry || y == intersection->east.minYCordOfEntry) && y != centrumY && x < intersection->west.xCordOfEntry) {
 				if (y % 2 == 0) {
 					screen[y][x] = '_';
 				}
@@ -236,7 +268,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 					screen[y][x] = ' ';
 				}
 			}
-			else if ((y > maxYCordOfWesternEntry && y < minYCordOfWesternEntry) && y != centrumY && x > xCordOfEasternEntry) {
+			else if ((y > intersection->west.maxYCordOfEntry && y < intersection->west.minYCordOfEntry) && y != centrumY && x > intersection->east.xCordOfEntry) {
 				if (y % 2 == 0) {
 					screen[y][x] = '-';
 				}
@@ -244,7 +276,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 					screen[y][x] = ' ';
 				}
 			}
-			else if ((y == maxYCordOfWesternEntry || y == minYCordOfWesternEntry) && y != centrumY && x > xCordOfEasternEntry) {
+			else if ((y == intersection->west.maxYCordOfEntry || y == intersection->west.minYCordOfEntry) && y != centrumY && x > intersection->east.xCordOfEntry) {
 				if (y % 2 == 0) {
 					screen[y][x] = '_';
 				}
@@ -252,7 +284,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 					screen[y][x] = ' ';
 				}
 			}
-			else if ((x > minXCordOfNorthernEntry && x < maxXCordOfNorthernEntry) && x != centrumX && y < yCordOfNorthernEntry) {
+			else if ((x > intersection->north.minXCordOfEntry && x < intersection->north.maxXCordOfEntry) && x != centrumX && y < intersection->north.yCordOfEntry) {
 				if (x % 2 == 1) {
 					screen[y][x] = '!';
 				}
@@ -260,7 +292,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 					screen[y][x] = ' ';
 				}
 			}
-			else if ((x == minXCordOfNorthernEntry || x == maxXCordOfNorthernEntry) && x != centrumX && y < yCordOfNorthernEntry) {
+			else if ((x == intersection->north.minXCordOfEntry || x == intersection->north.maxXCordOfEntry) && x != centrumX && y < intersection->north.yCordOfEntry) {
 				if (x % 2 == 1) {
 					screen[y][x] = '|';
 				}
@@ -268,7 +300,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 					screen[y][x] = ' ';
 				}
 			}
-			else if ((x > minXCordOfSouthernEntry && x < maxXCordOfSouthernEntry) && x != centrumX && y > yCordOfSouthernEntry) {
+			else if ((x > intersection->south.minXCordOfEntry && x < intersection->south.maxXCordOfEntry) && x != centrumX && y > intersection->south.yCordOfEntry) {
 				if (x % 2 == 1) {
 					screen[y][x] = '!';
 				}
@@ -276,7 +308,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 					screen[y][x] = ' ';
 				}
 			}
-			else if ((x == minXCordOfSouthernEntry || x == maxXCordOfSouthernEntry) && x != centrumX && y > yCordOfSouthernEntry) {
+			else if ((x == intersection->south.minXCordOfEntry || x == intersection->south.maxXCordOfEntry) && x != centrumX && y > intersection->south.yCordOfEntry) {
 				if (x % 2 == 1) {
 					screen[y][x] = '|';
 				}
@@ -294,6 +326,8 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 }
 
 int printIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH]) {
+	printf("\033[2J\033[H");
+
 	for (int y = 0; y < HEIGHT; y++) {
 		for (int x = 0; x < WIDTH; x++) {
 			printf("%c", screen[y][x]);
@@ -357,9 +391,14 @@ void addToQueue(queue_t* q, vehicle_t vehicle) {
 	queue_t* x = (queue_t*)malloc(sizeof(queue_t));
 	if (x == NULL) return;
 
-	x->vehicle;
-	x->next = q->next;
-	q->next = x;
+	x->vehicle = vehicle;
+	x->next = NULL;
+
+	queue_t* current = q;
+	while (current->next != NULL) {
+		current = current->next;
+	}
+	current->next = x;
 }
 
 void removeFromQueue(queue_t* q) {
@@ -440,7 +479,66 @@ direction_name_t generateRandomSpawnDirection(const float seed) {
 	return direction;
 }
 
-int updateTraffic(intersection_t* intersection, const float seed) {
+int drawTraffic(direction_t* direction, char screen[HEIGHT][WIDTH], direction_name_t direction_name) {
+	int y, x, deltaX, deltaY;
+	int centrumX = WIDTH / 2;
+	int centrumY = HEIGHT / 2;
+
+	switch (direction_name) {
+	case NORTH:
+		y = direction->yCordOfEntry -1;
+		x = centrumX-1;
+		deltaX = 0;
+		deltaY = -1;
+
+		break;
+	case EAST:
+		y = centrumY-1;
+		x = direction->xCordOfEntry +1;
+		deltaX = 1;
+		deltaY = 0;
+		break;
+	case SOUTH:
+		y = direction->yCordOfEntry +1;
+		x = centrumX+1;
+		deltaX = 0;
+		deltaY = 1;
+
+		break;
+	case WEST:
+		y = centrumY+1;
+		x = direction->xCordOfEntry -1;
+		deltaX = -1;
+		deltaY = 0;
+		break;
+	}
+
+	int lenghtOfJam = 0;
+	queue_t* current = direction->carsQueue.next;
+	//if (centrum - 1 > minimumCord) {
+		while (current != NULL) {
+			if (lenghtOfJam + current->vehicle.lenght > direction->distanceFromEntry) {
+				break;
+			}
+			lenghtOfJam += current->vehicle.lenght;
+
+			for (int charsToDraw = current->vehicle.lenght; charsToDraw > 0; charsToDraw--) {
+				if (y < 0 || y>=HEIGHT || x < 0 || x>=WIDTH) break;
+				screen[y][x] = current->vehicle.identifier;
+				y += deltaY;
+				x += deltaX;
+			}
+
+			current = current->next;
+			x += deltaX;
+			y += deltaY;
+			lenghtOfJam += 1;
+		//}
+	}
+	return 1;
+}
+
+int updateTraffic(intersection_t* intersection, const float seed, char screen[HEIGHT][WIDTH]) {
 	vehicle_t vehicle = generateVehicle(seed);
 	direction_name_t direction = generateRandomSpawnDirection(seed);
 	
@@ -461,12 +559,69 @@ int updateTraffic(intersection_t* intersection, const float seed) {
 		addToQueue(&intersection->west.carsQueue, vehicle);
 		break;
 	}
+		
+	// TESTOWY
+	addToQueue(&intersection->east.carsQueue, vehicle);
+	addToQueue(&intersection->east.carsQueue, vehicle);
+	addToQueue(&intersection->west.carsQueue, vehicle);
+	addToQueue(&intersection->west.carsQueue, vehicle);
+	addToQueue(&intersection->west.carsQueue, vehicle);
+	addToQueue(&intersection->west.carsQueue, vehicle);
+	// /TESTOWY
 
-	static int x = getXCordOfWesternEntry(intersection);
+	drawTraffic(&intersection->north, screen, NORTH);
+	drawTraffic(&intersection->east, screen, EAST);
+	drawTraffic(&intersection->south, screen, SOUTH);
+	drawTraffic(&intersection->west, screen, WEST);
 
-	
+
+	return 1;
+}
+
+int changeLights(intersection_t* intersection, char screen[HEIGHT][WIDTH], direction_t* direction, int beRed) {
+	int x = direction->trafficLightsPlaceholder.x;
+	int y = direction->trafficLightsPlaceholder.y;
+	if (beRed) {
+		screen[y][x] = 'R';
+
+	}
+	else {
+		screen[y][x] = 'G';
+
+	}
+	return 1;
+}
 
 
+int updateLights(intersection_t* intersection, char screen[HEIGHT][WIDTH], int step) {
+	if (step == 0) {
+		intersection->north.trafficLights = RED_LIGHT;
+		intersection->south.trafficLights = RED_LIGHT;
+		intersection->east.trafficLights = GREEN_LIGHT;
+		intersection->west.trafficLights = GREEN_LIGHT;
+
+		
+		changeLights(intersection, screen, &intersection->north, NO);
+		changeLights(intersection, screen, &intersection->south, NO);
+		changeLights(intersection, screen, &intersection->east, YES);
+		changeLights(intersection, screen, &intersection->west, YES);
+
+		
+
+	}
+	else {
+		intersection->east.trafficLights = GREEN_LIGHT;
+		intersection->west.trafficLights = GREEN_LIGHT;
+		intersection->east.trafficLights = RED_LIGHT;
+		intersection->west.trafficLights = RED_LIGHT;
+
+		
+		changeLights(intersection, screen, &intersection->north, YES);
+		changeLights(intersection, screen, &intersection->south, YES);
+		changeLights(intersection, screen, &intersection->east, NO);
+		changeLights(intersection, screen, &intersection->west, NO);
+
+	}
 	return 1;
 }
 
@@ -479,7 +634,7 @@ int main() {
 		char command;
 		char isInputCorrect = scanf("%c", &command);
 		intersection_t intersection;
-		float step;
+		int step;
 		probability_for_car_t probability;
 		int isSimulationConfigured;
 
@@ -497,18 +652,18 @@ int main() {
 					queueInit(&intersection.north.carsQueue);
 					queueInit(&intersection.east.carsQueue);
 					queueInit(&intersection.west.carsQueue);
-					queueInit(&intersection.north.carsQueue);
-
+					queueInit(&intersection.south.carsQueue);
+					
 					int paused = NO;
 					
 
 					while (!paused) {
-						wait(WAITING_TIME);
-						updateTraffic(&intersection, seed);
+						updateTraffic(&intersection, seed, screen);
+						updateLights(&intersection, screen, step%2);
+						printIntersection(&intersection, screen);
 						step++;
+						wait(WAITING_TIME * 1);
 					}
-					
-					
 				}
 				else {
 
