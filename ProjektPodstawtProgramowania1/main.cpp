@@ -46,7 +46,7 @@ typedef struct vehicle {
 	char identifier;
 	unsigned char lenght;
 	int id;
-	unsigned int stepOfSimulationWhenAppeared;
+	int stepOfSimulationWhenAppeared;
 	direction_name_t direction_name;
 	unsigned int x;
 	unsigned int y;
@@ -91,7 +91,7 @@ typedef struct {
 	direction_t east;
 	direction_t south;
 	direction_t west;
-
+	int step;
 } intersection_t;
 
 typedef struct probabilityForVehicle {
@@ -214,8 +214,9 @@ int printSilumationConfigurator(int isNew, intersection_t *intersection, probabi
 		setProbabilityForVehicles(WEST, probability);
 
 		return 1;
-
 	}
+
+	return 0;
 }
 
 int allocateMemoryForQueues(direction_t* direction) {
@@ -555,7 +556,7 @@ void wait(double number) {
 
 // ACTION
 
-vehicle_t generateVehicle(const unsigned int seed, unsigned int step) {
+vehicle_t generateVehicle(const unsigned int seed, int step) {
 	int randomNumber = rand() % NUMBER_OF_VEHICLE_TYPES;
 	vehicle_t vehicle;
 
@@ -593,7 +594,8 @@ vehicle_t generateVehicle(const unsigned int seed, unsigned int step) {
 
 direction_name_t generateRandomSpawnDirection(const unsigned int seed, probabilityForVehicle probability) {
 	// THERE ARE ONLY 4 DIRECTIONS
-	int randomNumber = rand() % 100;
+	int probabilitySum = probability.eastEntry + probability.northEntry + probability.westEntry + probability.southEntry;
+	int randomNumber = rand() % probabilitySum;
 
 	direction_name_t direction;
 	int probabilityIntervals = 0;
@@ -668,7 +670,7 @@ int setCordsForVehicle(direction_t* direction, int laneNumber, vehicle_t* vehicl
 
 		break;
 	case EAST:
-		vehicle->x = direction->xCordOfEntry - statistics->east.lenghtOfJam[laneNumber] - 1;
+		vehicle->x = direction->xCordOfEntry + statistics->east.lenghtOfJam[laneNumber] + 1;
 		vehicle->y = centrumY - laneNumber * LANE_WIDTH - 1;
 
 
@@ -679,7 +681,7 @@ int setCordsForVehicle(direction_t* direction, int laneNumber, vehicle_t* vehicl
 
 		break;
 	case WEST:
-		vehicle->x = direction->xCordOfEntry + statistics->west.lenghtOfJam[laneNumber] + 1;
+		vehicle->x = direction->xCordOfEntry - statistics->west.lenghtOfJam[laneNumber] - 1;
 		vehicle->y = centrumY + laneNumber * LANE_WIDTH + 1;
 
 
@@ -690,7 +692,7 @@ int setCordsForVehicle(direction_t* direction, int laneNumber, vehicle_t* vehicl
 }
 
 
-int generateNewCarToQueue(intersection_t* intersection, const float seed, unsigned int step, probabilityForVehicle probability, statistics_t* statistics) {
+int generateNewCarToQueue(intersection_t* intersection, const float seed, int step, probabilityForVehicle probability, statistics_t* statistics) {
 	vehicle_t vehicle = generateVehicle(seed, step);
 	direction_name_t direction = generateRandomSpawnDirection(seed, probability); //DODAĆ TU PROBABILITY
 
@@ -700,7 +702,7 @@ int generateNewCarToQueue(intersection_t* intersection, const float seed, unsign
 		vehicle.laneNumber = rand()%intersection->north.entryLanes;
 		setCordsForVehicle(&intersection->north, vehicle.laneNumber, &vehicle, statistics);
 		statistics->north.carsInJam[vehicle.laneNumber]++;
-		statistics->north.lenghtOfJam[vehicle.laneNumber] += (vehicle.lenght + 2);
+		statistics->north.lenghtOfJam[vehicle.laneNumber] += (vehicle.lenght + 1);
 		addToQueue(&intersection->north.carsQueue[vehicle.laneNumber], vehicle);
 
 		break;
@@ -708,8 +710,9 @@ int generateNewCarToQueue(intersection_t* intersection, const float seed, unsign
 		vehicle.direction_name = EAST;
 		vehicle.laneNumber = rand() % intersection->east.entryLanes;
 		setCordsForVehicle(&intersection->east, vehicle.laneNumber, &vehicle, statistics);
+		// TU SIĘ MUSI WYSYPYWAĆ
 		statistics->east.carsInJam[vehicle.laneNumber]++;
-		statistics->east.lenghtOfJam[vehicle.laneNumber] += (vehicle.lenght + 2);
+		statistics->east.lenghtOfJam[vehicle.laneNumber] += (vehicle.lenght + 1);
 		addToQueue(&intersection->east.carsQueue[vehicle.laneNumber], vehicle);
 
 
@@ -720,7 +723,7 @@ int generateNewCarToQueue(intersection_t* intersection, const float seed, unsign
 		vehicle.laneNumber = rand() % intersection->south.entryLanes;
 		setCordsForVehicle(&intersection->south, vehicle.laneNumber, &vehicle, statistics);
 		statistics->south.carsInJam[vehicle.laneNumber]++;
-		statistics->south.lenghtOfJam[vehicle.laneNumber] += (vehicle.lenght + 2);
+		statistics->south.lenghtOfJam[vehicle.laneNumber] += (vehicle.lenght + 1);
 		addToQueue(&intersection->south.carsQueue[vehicle.laneNumber], vehicle);
 
 
@@ -731,7 +734,7 @@ int generateNewCarToQueue(intersection_t* intersection, const float seed, unsign
 		vehicle.laneNumber = rand() % intersection->west.entryLanes;
 		setCordsForVehicle(&intersection->west, vehicle.laneNumber, &vehicle, statistics);
 		statistics->west.carsInJam[vehicle.laneNumber]++;
-		statistics->west.lenghtOfJam[vehicle.laneNumber] += (vehicle.lenght + 2);
+		statistics->west.lenghtOfJam[vehicle.laneNumber] += (vehicle.lenght + 1);
 		addToQueue(&intersection->west.carsQueue[vehicle.laneNumber], vehicle);
 
 
@@ -740,87 +743,96 @@ int generateNewCarToQueue(intersection_t* intersection, const float seed, unsign
 	return 1;
 }
 
-int moveTraffic(intersection_t* intersection, direction_name_t directionName, statistics_t* statistics) {
+
+int moveTraffic(intersection_t* intersection, direction_name_t directionName, char screen[HEIGHT][WIDTH], statistics_t* statistics) {
 	if (intersection == NULL) return 0;
 
-	int deltaX = 0, deltaY = 0;
-	direction_t* direction;
-	statistics_for_direction_t* directionStatistics;
+	int moveStep = 5; // zmień na 1, jeśli auta mają przesuwać się o 1 kratkę na klatkę
+	int dirX = 0, dirY = 0;
+	direction_t* direction = NULL;
+	statistics_for_direction_t* directionStatistics = NULL;
 
 	switch (directionName) {
 	case NORTH:
 		direction = &intersection->north;
-		directionStatistics = &statistics->north;
-		deltaY = 5; 
+		if (statistics != NULL) directionStatistics = &statistics->north;
+		dirY = 1;
 		break;
 
-	case SOUTH: 
+	case SOUTH:
 		direction = &intersection->south;
-		directionStatistics = &statistics->south;
-
-		deltaY = -5;
+		if (statistics != NULL) directionStatistics = &statistics->south;
+		dirY = -1;
 		break;
+
 	case EAST:
 		direction = &intersection->east;
-		directionStatistics = &statistics->east;
-
-		deltaX = -5;
+		if (statistics != NULL) directionStatistics = &statistics->east;
+		dirX = -1;
 		break;
+
 	case WEST:
 		direction = &intersection->west;
-		directionStatistics = &statistics->west;
-
-		deltaX = 5;
+		if (statistics != NULL) directionStatistics = &statistics->west;
+		dirX = 1;
 		break;
 
 	default:
 		return 0;
 	}
 
+	if (direction->carsQueue == NULL) return 0;
+
 	for (int i = 0; i < direction->entryLanes; i++) {
 		queue_t* current = direction->carsQueue[i].next;
-		if (current != NULL && directionStatistics != NULL && directionStatistics->lenghtOfJam[i] > 0) {
-			directionStatistics->lenghtOfJam[i]--;
-		}
 
 		while (current != NULL) {
-			current->vehicle.x += deltaX;
-			current->vehicle.y += deltaY;
+			// 1. Usuń stare identyfikatory pojazdu z planszy przed zmianą pozycji
+			for (int len = 0; len < current->vehicle.lenght; len++) {
+				int oldX = current->vehicle.x - dirX * len;
+				int oldY = current->vehicle.y - dirY * len;
+
+				if (oldX >= 0 && oldX < WIDTH && oldY >= 0 && oldY < HEIGHT) {
+					screen[oldY][oldX] = ' ';
+				}
+			}
+
+			// 2. Przesuń pojazd na nową pozycję
+			current->vehicle.x += dirX * moveStep;
+			current->vehicle.y += dirY * moveStep;
+
 			current = current->next;
 		}
 
-		queue_t* firstVehicle = direction->carsQueue[i].next;
-		if (firstVehicle != NULL) {
-			int rearX = firstVehicle->vehicle.x - deltaX * (firstVehicle->vehicle.lenght - 1);
-			int rearY = firstVehicle->vehicle.y - deltaY * (firstVehicle->vehicle.lenght - 1);
+		// 3. Usuń z kolejki pojazdy, które w całości opuściły planszę
+		while (direction->carsQueue[i].next != NULL) {
+			queue_t* firstVehicle = direction->carsQueue[i].next;
+			int rearX = firstVehicle->vehicle.x - dirX * (firstVehicle->vehicle.lenght - 1);
+			int rearY = firstVehicle->vehicle.y - dirY * (firstVehicle->vehicle.lenght - 1);
 
 			int outOfBounds = 0;
-			switch (directionName) {
-			case NORTH:
-				if (rearY >= HEIGHT) outOfBounds = 1;
-				break;
-			case SOUTH:
-				if (rearY < 0) outOfBounds = 1;
-				break;
-			case EAST:
-				if (rearX < 0) outOfBounds = 1;
-				break;
-			case WEST:
-				if (rearX >= WIDTH) outOfBounds = 1;
+			if ((dirX > 0 && rearX >= WIDTH) || (dirX < 0 && rearX < 0) ||
+				(dirY > 0 && rearY >= HEIGHT) || (dirY < 0 && rearY < 0)) {
+				outOfBounds = 1;
+			}
+
+			if (!outOfBounds) {
 				break;
 			}
 
-			if (outOfBounds) {
-				removeFromQueue(&direction->carsQueue[i]);
-				if (directionStatistics != NULL && directionStatistics->carsInJam[i] > 0) {
+			if (directionStatistics != NULL) {
+				directionStatistics->lenghtOfJam[i] -= firstVehicle->vehicle.lenght;
+				if (directionStatistics->lenghtOfJam[i] < 0) {
+					directionStatistics->lenghtOfJam[i] = 0;
+				}
+				if (directionStatistics->carsInJam[i] > 0) {
 					directionStatistics->carsInJam[i]--;
 				}
 			}
+
+			removeFromQueue(&direction->carsQueue[i]);
 		}
 	}
-	
-
-	
 
 	return 1;
 }
@@ -850,9 +862,9 @@ void clearTraffic(direction_t* direction, char screen[HEIGHT][WIDTH], direction_
 	for (int i = 0; i < direction->entryLanes; i++) {
 		queue_t* current = direction->carsQueue[i].next;
 		while (current != NULL) {
-			for (int len = 0; len < current->vehicle.lenght; len++) {
-				int x = current->vehicle.x - deltaX * len;
-				int y = current->vehicle.y - deltaY * len;
+			for (int lenght = 0; lenght < current->vehicle.lenght; lenght++) {
+				int x = current->vehicle.x - deltaX * lenght;
+				int y = current->vehicle.y - deltaY * lenght;
 				if (x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT) {
 					screen[y][x] = ' ';
 				}
@@ -862,42 +874,48 @@ void clearTraffic(direction_t* direction, char screen[HEIGHT][WIDTH], direction_
 	}
 }
 
-int updateTraffic(intersection_t* intersection, const float seed, char screen[HEIGHT][WIDTH], unsigned int step, probabilityForVehicle probability, statistics_t* statistics) {
+int updateTraffic(intersection_t* intersection, const float seed, char screen[HEIGHT][WIDTH], int step, probabilityForVehicle probability, statistics_t* statistics) {
 	for (int i = NUMBER_OF_VEHICLES_TO_SPAWN; i > 0; i--) {
 		generateNewCarToQueue(intersection, seed, step, probability, statistics);
 	}
 	
 	if (intersection->north.trafficLights == GREEN_LIGHT && intersection->south.trafficLights == GREEN_LIGHT) {
 		for (int j = 0; j < 5; j++) {
-			clearTraffic(&intersection->north, screen, NORTH);
-			clearTraffic(&intersection->south, screen, SOUTH);
-			moveTraffic(intersection, NORTH, statistics);
-			moveTraffic(intersection, SOUTH, statistics);
+			if (intersection->step != 0) {
+				moveTraffic(intersection, NORTH, screen, statistics);
+				moveTraffic(intersection, SOUTH, screen, statistics);
+				clearTraffic(&intersection->north, screen, NORTH);
+				clearTraffic(&intersection->south, screen, SOUTH);
+			
+			}
 			drawTraffic(&intersection->north, screen, NORTH);
 			drawTraffic(&intersection->south, screen, SOUTH);
 			drawTraffic(&intersection->east, screen, EAST);
-			drawTraffic(&intersection->east, screen, WEST);
+			drawTraffic(&intersection->west, screen, WEST);
 
 
 			printIntersection(intersection, screen);
-			wait(0.01);
+			wait(0.1);
 		}
 	}
 	else {
 		for (int j = 0; j < 5; j++) {
-			clearTraffic(&intersection->east, screen, EAST);
-			clearTraffic(&intersection->west, screen, WEST);
-			moveTraffic(intersection, EAST, statistics);
-			moveTraffic(intersection, WEST, statistics);
+			if (intersection->step != 0) {
+				moveTraffic(intersection, EAST, screen, statistics);
+				moveTraffic(intersection, WEST, screen, statistics);
+				clearTraffic(&intersection->east, screen, EAST);
+				clearTraffic(&intersection->west, screen, WEST);
+				
+			}
 			
 			drawTraffic(&intersection->north, screen, NORTH);
 			drawTraffic(&intersection->south, screen, SOUTH);
 			drawTraffic(&intersection->east, screen, EAST);
-			drawTraffic(&intersection->east, screen, WEST);
+			drawTraffic(&intersection->west, screen, WEST);
 
 
 			printIntersection(intersection, screen);
-			wait(0.01);
+			wait(0.1);
 		}
 	}
 
@@ -929,25 +947,25 @@ int updateLights(intersection_t* intersection, char screen[HEIGHT][WIDTH], int s
 		intersection->west.trafficLights = GREEN_LIGHT;
 
 		
-		changeLights(intersection, screen, &intersection->north, NO);
-		changeLights(intersection, screen, &intersection->south, NO);
-		changeLights(intersection, screen, &intersection->east, YES);
-		changeLights(intersection, screen, &intersection->west, YES);
+		changeLights(intersection, screen, &intersection->north, YES);
+		changeLights(intersection, screen, &intersection->south, YES);
+		changeLights(intersection, screen, &intersection->east, NO);
+		changeLights(intersection, screen, &intersection->west, NO);
 
 		
 
 	}
 	else {
-		intersection->east.trafficLights = GREEN_LIGHT;
-		intersection->west.trafficLights = GREEN_LIGHT;
+		intersection->north.trafficLights = GREEN_LIGHT;
+		intersection->south.trafficLights = GREEN_LIGHT;
 		intersection->east.trafficLights = RED_LIGHT;
 		intersection->west.trafficLights = RED_LIGHT;
 
 		
-		changeLights(intersection, screen, &intersection->north, YES);
-		changeLights(intersection, screen, &intersection->south, YES);
-		changeLights(intersection, screen, &intersection->east, NO);
-		changeLights(intersection, screen, &intersection->west, NO);
+		changeLights(intersection, screen, &intersection->north, NO);
+		changeLights(intersection, screen, &intersection->south, NO);
+		changeLights(intersection, screen, &intersection->east, YES);
+		changeLights(intersection, screen, &intersection->west, YES);
 
 	}
 	return 1;
@@ -966,14 +984,13 @@ int main() {
 		int command = printMenu();
 		intersection_t intersection;
 		statistics_t statistics;
-		int step;
 		probability_for_vehicle_t probability;
 		int isSimulationConfigured;
 
 		if (command != ERR) {
 			switch (command) {
 			case 1:
-				step = 0;
+				intersection.step = 0;
 				isSimulationConfigured = printSilumationConfigurator(YES, &intersection, &probability, &statistics);
 				int isInterssectionPrinted;
 				if (isSimulationConfigured) {
@@ -987,22 +1004,47 @@ int main() {
 					srand(seed);
 
 					
-					int paused = NO;
 					nodelay(stdscr, TRUE);
+					int quitFromSimulation = FALSE;
+					int automaticMode = FALSE;
 
-					while (!paused) {
-						updateLights(&intersection, screen, step%2);
-						updateTraffic(&intersection, seed, screen, step, probability, &statistics);
+					while (!quitFromSimulation) {
+						
+						updateLights(&intersection, screen, (int)(intersection.step %2));
+						updateTraffic(&intersection, seed, screen, intersection.step, probability, &statistics);
 						printIntersection(&intersection, screen);
 						refresh();
-						step++;
-						wait(WAITING_TIME * 1);
+						intersection.step++;
 						// TU SPRAWDZIĆ JAKIE DOSTAJEMY KLAWISZE I NA ICH PODSTAWIE ZROBIĆ TRYB CIĄGŁY LUB KROKOWY
+						if (!automaticMode) {
+							nodelay(stdscr, FALSE);
 
-						int key = getch();
-						if (key == 'P' || key == 'p') {
-							paused = YES;
+							int key;
+							do {
+								key = getch();
+							} while (key != KEY_RIGHT && key != ' ' && key != 'q' && key != 'Q');
+							if (key == ' ') {
+								automaticMode = TRUE;
+							}
+							else if (key == 'q' || key == 'Q') {
+								quitFromSimulation = TRUE;
+							}
 						}
+						else {
+							nodelay(stdscr, TRUE);
+							int key = getch();
+							if (key == ' ') {
+								automaticMode = FALSE; 
+							}
+							else if (key == 'q' || key == 'Q') {
+								quitFromSimulation = TRUE;
+							}
+							else {
+								wait(WAITING_TIME * 1);
+
+							}
+						}
+						
 					}
 					nodelay(stdscr, FALSE);
 					break;
