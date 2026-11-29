@@ -9,13 +9,13 @@
 
 #define WIDTH 50
 #define HEIGHT 20
-#define NUMBER_OF_VEHICLES_TO_SPAWN 4
+#define NUMBER_OF_VEHICLES_TO_SPAWN 10
 #define MOVE_DISTANCE -5
 
 #define LIMIT_OF_LANES 4
 #define LANE_WIDTH 2
 
-#define WAITING_TIME 5
+#define VEHICLES_PER_SECOND 0.5
 #define NUMBER_OF_OPTIONS 3
 
 // CAR, BUS, TRUCK, PRIVILAGED
@@ -202,18 +202,44 @@ int printMenu() {
 
 //Interfejs
 int setTimeForLights(int axis, intersection_t* intersection) {
-	unsigned int time = 0;
-	erase();
-	if (axis == NORTH + SOUTH) {
-		mvprintw(1, 2, "Set time for green lights for north-south axis");
+	curs_set(1);
+	nodelay(stdscr, FALSE);
+	echo();
 
+	int isInputCorrect = FALSE;
+	unsigned int time = 0;
+	while (!isInputCorrect) {
+		time = 0;
+		erase();
+		if (axis == NORTH + SOUTH) {
+			mvprintw(1, 2, "Set time for green lights for north-south axis");
+
+
+		}
+		else if (axis == WEST + EAST) {
+			mvprintw(1, 2, "Set time for green lights for west-east axis");
+		}
+		else {
+			noecho();
+			curs_set(0);
+			return 0;
+		}
+
+		refresh();
+
+		mvscanw(2, 2, "%u", &time);
+		if (time > 0 && time < 120) {
+			isInputCorrect = TRUE;
+			break;
+		}
+		else {
+			mvprintw(3, 2, "Invalid input");
+			refresh();
+			getch();
+		}
 	}
-	else if (axis == WEST + EAST) {
-		mvprintw(1, 2, "Set time for green lights for west-east axis");
-	}
-	else return 0;
-	refresh();
-	mvscanw(2, 2, "%d", time);
+	
+
 	switch (axis) {
 	case NORTH+SOUTH:
 		intersection->north.timeForGreenLight = time;
@@ -237,53 +263,54 @@ int setTimeForLights(int axis, intersection_t* intersection) {
 		break;
 	}
 
+	noecho();
+	curs_set(0);
 
 
 	return 1;
 }
 
 int setFirstLights(intersection_t* intersection) {
-	int selected;
-	char ch;
+	int selected = 0;
+	int ch = 0;
+
+	nodelay(stdscr, FALSE);
+	keypad(stdscr, TRUE);
+
 	erase();
 	mvprintw(1, 2, "Set which ligts should be green at the start of the simulation");
 	// TU PRZYCISK NORTH-SOUTH I WEST-EAST
+	
 	while (ch != '\n' && ch != '\r' && ch != KEY_ENTER) {
 		if (selected == 0) attron(A_REVERSE);
+
 		mvprintw(3, 4, "[ NORTH - SOUTH ]");
 		attroff(A_REVERSE);
 
 		if (selected == 1) attron(A_REVERSE);
+
 		mvprintw(5, 4, "[ WEST - EAST ]");
 		attroff(A_REVERSE);
 		refresh();
 
 		ch = getch();
 		if (ch == KEY_UP || ch == KEY_DOWN) {
-			selected++;
-			if (selected > 1) {
-				selected = 0;
-			}
-			else if (selected < 0) {
-				selected = 1;
-			}
+			selected = !selected;
 		}
 	}
 
 	if (selected == 0) {
+		intersection->north.trafficLights = RED_LIGHT;
+		intersection->south.trafficLights = RED_LIGHT;
+		intersection->east.trafficLights = GREEN_LIGHT;
+		intersection->west.trafficLights = GREEN_LIGHT;
+	}
+	else if (selected == 1) {
 		intersection->north.trafficLights = GREEN_LIGHT;
 		intersection->south.trafficLights = GREEN_LIGHT;
 		intersection->east.trafficLights = RED_LIGHT;
 		intersection->west.trafficLights = RED_LIGHT;
 	}
-	else if (selected == 1) {
-		intersection->east.trafficLights = GREEN_LIGHT;
-		intersection->west.trafficLights = GREEN_LIGHT;
-		intersection->north.trafficLights = RED_LIGHT;
-		intersection->south.trafficLights = RED_LIGHT;
-	}
-
-	
 
 	return 1;
 }
@@ -307,9 +334,7 @@ int printSilumationConfigurator(int isNew, intersection_t *intersection, probabi
 		setProbabilityForVehicles(WEST, probability);
 		setTimeForLights(NORTH + SOUTH, intersection);
 		setTimeForLights(EAST+WEST,  intersection);
-		setFirstLights(EAST + WEST, intersection);
-
-
+		setFirstLights(intersection);
 
 		return 1;
 	}
@@ -477,7 +502,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 
 	intersection->north.distanceFromEntry = intersection->north.yCordOfEntry;
 	intersection->south.distanceFromEntry = HEIGHT - intersection->south.yCordOfEntry;
-	intersection->west.distanceFromEntry = intersection->south.xCordOfEntry;
+	intersection->west.distanceFromEntry = intersection->west.xCordOfEntry;
 	intersection->east.distanceFromEntry = WIDTH - intersection->east.xCordOfEntry;
 
 	intersection->north.trafficLightsPlaceholder.x = centrumX - intersection->north.entryLanes * LANE_WIDTH - 1;
@@ -499,7 +524,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 			else if ((x == centrumX) && ((y < intersection->north.yCordOfEntry) || (y > intersection->south.yCordOfEntry))) {
 				screen[y][x] = '|';
 			}
-			else if ((y > intersection->east.maxYCordOfEntry && y < intersection->east.minYCordOfEntry) && y!=centrumY && x<intersection->west.xCordOfEntry) {
+			else if ((y > intersection->east.maxYCordOfEntry && y < intersection->east.minYCordOfEntry) && y!=centrumY && x>intersection->east.xCordOfEntry) {
 				if (y % 2 == 0) {
 					screen[y][x] = '-';
 				}
@@ -507,7 +532,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 					screen[y][x] = ' ';
 				}
 			}
-			else if ((y == intersection->east.maxYCordOfEntry || y == intersection->east.minYCordOfEntry) && y != centrumY && x < intersection->west.xCordOfEntry) {
+			else if ((y == intersection->east.maxYCordOfEntry || y == intersection->east.minYCordOfEntry) && y != centrumY && x > intersection->east.xCordOfEntry) {
 				if (y % 2 == 0) {
 					screen[y][x] = '_';
 				}
@@ -515,7 +540,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 					screen[y][x] = ' ';
 				}
 			}
-			else if ((y > intersection->west.maxYCordOfEntry && y < intersection->west.minYCordOfEntry) && y != centrumY && x > intersection->east.xCordOfEntry) {
+			else if ((y > intersection->west.maxYCordOfEntry && y < intersection->west.minYCordOfEntry) && y != centrumY && x < intersection->west.xCordOfEntry) {
 				if (y % 2 == 0) {
 					screen[y][x] = '-';
 				}
@@ -523,7 +548,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 					screen[y][x] = ' ';
 				}
 			}
-			else if ((y == intersection->west.maxYCordOfEntry || y == intersection->west.minYCordOfEntry) && y != centrumY && x > intersection->east.xCordOfEntry) {
+			else if ((y == intersection->west.maxYCordOfEntry || y == intersection->west.minYCordOfEntry) && y != centrumY && x < intersection->west.xCordOfEntry) {
 				if (y % 2 == 0) {
 					screen[y][x] = '_';
 				}
@@ -603,7 +628,9 @@ void setProbabilityForVehicles(direction_name_t direction, probability_for_vehic
 	int cumulativeProbability = probabilityStruct->eastEntry + probabilityStruct->northEntry + probabilityStruct->southEntry + probabilityStruct->westEntry;
 
 	while (correctValue != YES) {
+		erase();
 		mvprintw(3, 1, "Enter the probability of car incoming from the %s direction\n", directionNames[direction]);
+		refresh();
 		if (mvscanw(4, 2, "%d", &probabilityForDirection) > 0) {
 			if ((100 < probabilityForDirection) || (0 > probabilityForDirection)) continue;
 			if (probabilityForDirection > (100 - cumulativeProbability)) continue;
@@ -843,35 +870,45 @@ int generateNewCarToQueue(intersection_t* intersection, const float seed, int st
 
 
 int moveTraffic(intersection_t* intersection, direction_name_t directionName, char screen[HEIGHT][WIDTH], statistics_t* statistics) {
+	wait(0.1);
 	if (intersection == NULL) return 0;
 
-	int moveStep = 5; // zmień na 1, jeśli auta mają przesuwać się o 1 kratkę na klatkę
+	int moveStep = 5;
 	int dirX = 0, dirY = 0;
 	direction_t* direction = NULL;
+	direction_t* antagonistDirection = NULL;
+
 	statistics_for_direction_t* directionStatistics = NULL;
 
 	switch (directionName) {
 	case NORTH:
 		direction = &intersection->north;
-		if (statistics != NULL) directionStatistics = &statistics->north;
+		antagonistDirection = &intersection->south;
+		directionStatistics = &statistics->north;
 		dirY = 1;
 		break;
 
 	case SOUTH:
 		direction = &intersection->south;
-		if (statistics != NULL) directionStatistics = &statistics->south;
+		antagonistDirection = &intersection->north;
+
+		directionStatistics = &statistics->south;
 		dirY = -1;
 		break;
 
 	case EAST:
 		direction = &intersection->east;
-		if (statistics != NULL) directionStatistics = &statistics->east;
+		antagonistDirection = &intersection->west;
+
+		directionStatistics = &statistics->east;
 		dirX = -1;
 		break;
 
 	case WEST:
 		direction = &intersection->west;
-		if (statistics != NULL) directionStatistics = &statistics->west;
+		antagonistDirection = &intersection->east;
+
+		directionStatistics = &statistics->west;
 		dirX = 1;
 		break;
 
@@ -882,10 +919,10 @@ int moveTraffic(intersection_t* intersection, direction_name_t directionName, ch
 	if (direction->carsQueue == NULL) return 0;
 
 	for (int i = 0; i < direction->entryLanes; i++) {
+		if (i+1 > antagonistDirection->exitLanes) continue;
 		queue_t* current = direction->carsQueue[i].next;
 
 		while (current != NULL) {
-			// 1. Usuń stare identyfikatory pojazdu z planszy przed zmianą pozycji
 			for (int len = 0; len < current->vehicle.lenght; len++) {
 				int oldX = current->vehicle.x - dirX * len;
 				int oldY = current->vehicle.y - dirY * len;
@@ -895,14 +932,12 @@ int moveTraffic(intersection_t* intersection, direction_name_t directionName, ch
 				}
 			}
 
-			// 2. Przesuń pojazd na nową pozycję
 			current->vehicle.x += dirX * moveStep;
 			current->vehicle.y += dirY * moveStep;
 
 			current = current->next;
 		}
 
-		// 3. Usuń z kolejki pojazdy, które w całości opuściły planszę
 		while (direction->carsQueue[i].next != NULL) {
 			queue_t* firstVehicle = direction->carsQueue[i].next;
 			int rearX = firstVehicle->vehicle.x - dirX * (firstVehicle->vehicle.lenght - 1);
@@ -976,15 +1011,16 @@ int updateTraffic(intersection_t* intersection, const float seed, char screen[HE
 	for (int i = NUMBER_OF_VEHICLES_TO_SPAWN; i > 0; i--) {
 		generateNewCarToQueue(intersection, seed, step, probability, statistics);
 	}
-	
+	time_t start = clock();
+
 	if (intersection->north.trafficLights == GREEN_LIGHT && intersection->south.trafficLights == GREEN_LIGHT) {
-		for (int j = 0; j < 5; j++) {
+		while ((clock() - start) / CLOCKS_PER_SEC < intersection->north.timeForGreenLight) {
 			if (intersection->step != 0) {
 				moveTraffic(intersection, NORTH, screen, statistics);
 				moveTraffic(intersection, SOUTH, screen, statistics);
 				clearTraffic(&intersection->north, screen, NORTH);
 				clearTraffic(&intersection->south, screen, SOUTH);
-			
+
 			}
 			drawTraffic(&intersection->north, screen, NORTH);
 			drawTraffic(&intersection->south, screen, SOUTH);
@@ -993,17 +1029,16 @@ int updateTraffic(intersection_t* intersection, const float seed, char screen[HE
 
 
 			printIntersection(intersection, screen);
-			wait(0.1);
 		}
 	}
-	else {
-		for (int j = 0; j < 5; j++) {
+	else if (intersection->east.trafficLights == GREEN_LIGHT && intersection->west.trafficLights == GREEN_LIGHT) {
+		while ((clock() - start) / CLOCKS_PER_SEC < intersection->west.timeForGreenLight) {
 			if (intersection->step != 0) {
 				moveTraffic(intersection, EAST, screen, statistics);
 				moveTraffic(intersection, WEST, screen, statistics);
 				clearTraffic(&intersection->east, screen, EAST);
 				clearTraffic(&intersection->west, screen, WEST);
-				
+								
 			}
 			
 			drawTraffic(&intersection->north, screen, NORTH);
@@ -1013,7 +1048,6 @@ int updateTraffic(intersection_t* intersection, const float seed, char screen[HE
 
 
 			printIntersection(intersection, screen);
-			wait(0.1);
 		}
 	}
 
@@ -1037,35 +1071,32 @@ int changeLights(intersection_t* intersection, char screen[HEIGHT][WIDTH], direc
 }
 
 
-int updateLights(intersection_t* intersection, char screen[HEIGHT][WIDTH], int step) {
-	if (step == 0) {
+int updateLights(intersection_t* intersection, char screen[HEIGHT][WIDTH]) {
+
+	if (intersection->north.trafficLights == GREEN_LIGHT || intersection->south.trafficLights == GREEN_LIGHT) {
 		intersection->north.trafficLights = RED_LIGHT;
 		intersection->south.trafficLights = RED_LIGHT;
 		intersection->east.trafficLights = GREEN_LIGHT;
 		intersection->west.trafficLights = GREEN_LIGHT;
 
-		
 		changeLights(intersection, screen, &intersection->north, YES);
 		changeLights(intersection, screen, &intersection->south, YES);
 		changeLights(intersection, screen, &intersection->east, NO);
 		changeLights(intersection, screen, &intersection->west, NO);
-
-		
-
 	}
-	else {
+	else if (intersection->east.trafficLights == GREEN_LIGHT || intersection->west.trafficLights == GREEN_LIGHT) {
 		intersection->north.trafficLights = GREEN_LIGHT;
 		intersection->south.trafficLights = GREEN_LIGHT;
 		intersection->east.trafficLights = RED_LIGHT;
 		intersection->west.trafficLights = RED_LIGHT;
 
-		
+
 		changeLights(intersection, screen, &intersection->north, NO);
 		changeLights(intersection, screen, &intersection->south, NO);
 		changeLights(intersection, screen, &intersection->east, YES);
 		changeLights(intersection, screen, &intersection->west, YES);
-
 	}
+	
 	return 1;
 }
 
@@ -1109,6 +1140,7 @@ int showStats(intersection_t intersection, statistics_t* stats) {
 
 	refresh();
 
+	return 1;
 }
 
 
@@ -1150,8 +1182,7 @@ int main() {
 					int automaticMode = FALSE;
 
 					while (!quitFromSimulation) {
-						
-						updateLights(&intersection, screen, (int)(intersection.step %2));
+						updateLights(&intersection, screen);
 						updateTraffic(&intersection, seed, screen, intersection.step, probability, &statistics);
 						printIntersection(&intersection, screen);
 						refresh();
@@ -1181,7 +1212,7 @@ int main() {
 								quitFromSimulation = TRUE;
 							}
 							else {
-								wait(WAITING_TIME * 1);
+								wait(1);
 
 							}
 						}
