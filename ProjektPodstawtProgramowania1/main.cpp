@@ -69,6 +69,8 @@ typedef struct {
 	int entryLanes;
 	int exitLanes;
 	int trafficLights;
+	int timeForGreenLight;
+	int timeForRedLight;
 	traffic_ligts_placeholder_t trafficLightsPlaceholder;
 	union {
 		struct {
@@ -106,6 +108,10 @@ typedef struct {
 	int* numberOfVehiclesServiced;
 	int* lenghtOfJam;
 	int* carsInJam;
+	int sumOfVehiclesServiced;
+	int avgLenghtOfJam;
+	int sumOfCarsInJam;
+
 } statistics_for_direction_t;
 
 typedef struct {
@@ -195,6 +201,93 @@ int printMenu() {
 }
 
 //Interfejs
+int setTimeForLights(int axis, intersection_t* intersection) {
+	unsigned int time = 0;
+	erase();
+	if (axis == NORTH + SOUTH) {
+		mvprintw(1, 2, "Set time for green lights for north-south axis");
+
+	}
+	else if (axis == WEST + EAST) {
+		mvprintw(1, 2, "Set time for green lights for west-east axis");
+	}
+	else return 0;
+	refresh();
+	mvscanw(2, 2, "%d", time);
+	switch (axis) {
+	case NORTH+SOUTH:
+		intersection->north.timeForGreenLight = time;
+		intersection->south.timeForGreenLight = time;
+		if (intersection->west.timeForGreenLight != NULL) {
+			intersection->north.timeForRedLight = intersection->west.timeForGreenLight;
+			intersection->south.timeForRedLight = intersection->west.timeForGreenLight;
+			intersection->west.timeForRedLight = intersection->north.timeForGreenLight;
+			intersection->east.timeForRedLight = intersection->north.timeForGreenLight;
+		}
+		break;
+	case EAST+WEST:
+		intersection->west.timeForGreenLight = time;
+		intersection->east.timeForGreenLight = time;
+		if (intersection->north.timeForGreenLight != NULL) {
+			intersection->west.timeForRedLight = intersection->north.timeForGreenLight;
+			intersection->east.timeForRedLight = intersection->north.timeForGreenLight;
+			intersection->north.timeForRedLight = intersection->west.timeForGreenLight;
+			intersection->south.timeForRedLight = intersection->west.timeForGreenLight;
+		}
+		break;
+	}
+
+
+
+	return 1;
+}
+
+int setFirstLights(intersection_t* intersection) {
+	int selected;
+	char ch;
+	erase();
+	mvprintw(1, 2, "Set which ligts should be green at the start of the simulation");
+	// TU PRZYCISK NORTH-SOUTH I WEST-EAST
+	while (ch != '\n' && ch != '\r' && ch != KEY_ENTER) {
+		if (selected == 0) attron(A_REVERSE);
+		mvprintw(3, 4, "[ NORTH - SOUTH ]");
+		attroff(A_REVERSE);
+
+		if (selected == 1) attron(A_REVERSE);
+		mvprintw(5, 4, "[ WEST - EAST ]");
+		attroff(A_REVERSE);
+		refresh();
+
+		ch = getch();
+		if (ch == KEY_UP || ch == KEY_DOWN) {
+			selected++;
+			if (selected > 1) {
+				selected = 0;
+			}
+			else if (selected < 0) {
+				selected = 1;
+			}
+		}
+	}
+
+	if (selected == 0) {
+		intersection->north.trafficLights = GREEN_LIGHT;
+		intersection->south.trafficLights = GREEN_LIGHT;
+		intersection->east.trafficLights = RED_LIGHT;
+		intersection->west.trafficLights = RED_LIGHT;
+	}
+	else if (selected == 1) {
+		intersection->east.trafficLights = GREEN_LIGHT;
+		intersection->west.trafficLights = GREEN_LIGHT;
+		intersection->north.trafficLights = RED_LIGHT;
+		intersection->south.trafficLights = RED_LIGHT;
+	}
+
+	
+
+	return 1;
+}
+
 
 int printSilumationConfigurator(int isNew, intersection_t *intersection, probability_for_vehicle_t* probability, statistics_t* statistics) {
 	intersection->north.name = NORTH;
@@ -212,6 +305,11 @@ int printSilumationConfigurator(int isNew, intersection_t *intersection, probabi
 		setProbabilityForVehicles(EAST, probability);
 		setProbabilityForVehicles(SOUTH, probability);
 		setProbabilityForVehicles(WEST, probability);
+		setTimeForLights(NORTH + SOUTH, intersection);
+		setTimeForLights(EAST+WEST,  intersection);
+		setFirstLights(EAST + WEST, intersection);
+
+
 
 		return 1;
 	}
@@ -971,6 +1069,49 @@ int updateLights(intersection_t* intersection, char screen[HEIGHT][WIDTH], int s
 	return 1;
 }
 
+int sumStats(direction_t direction, statistics_for_direction_t* dirStats) {
+	int nLanes = direction.entryLanes;
+	int nCarsFromDir = 0;
+	int nCarsInJam = 0;
+	int avgLenghtOfJam = 0;
+
+	
+	for ( ; nLanes >= 0; nLanes--) {
+		nCarsFromDir += dirStats->numberOfVehiclesServiced[nLanes];
+		nCarsInJam += dirStats->carsInJam[nLanes];
+		avgLenghtOfJam += dirStats->lenghtOfJam[nLanes] ;
+	}
+	avgLenghtOfJam = avgLenghtOfJam / direction.entryLanes;
+
+	dirStats->sumOfVehiclesServiced = nCarsFromDir;
+	dirStats->sumOfCarsInJam = nCarsInJam;
+
+	return 1;
+}
+
+int showStats(intersection_t intersection, statistics_t* stats) {
+	erase();
+	sumStats(intersection.east, &stats->east);
+	sumStats(intersection.west, &stats->west);
+	sumStats(intersection.south, &stats->south);
+	sumStats(intersection.north, &stats->north);
+
+	int carsServicedSum = stats->east.sumOfVehiclesServiced + stats->west.sumOfVehiclesServiced + stats->north.sumOfVehiclesServiced + stats->south.sumOfVehiclesServiced;
+	mvprintw(1, 2, "Przejechało aut: ");
+	mvprintw(1, 2, "z północnego kierunku: %d", stats->north.sumOfVehiclesServiced);
+	mvprintw(1, 2, "ze wschodniego kierunku: %d", stats->east.sumOfVehiclesServiced);
+	mvprintw(1, 2, "z południowego kierunku: %d", stats->south.sumOfVehiclesServiced);
+	mvprintw(1, 2, "z zachodniego kierunku: %d", stats->west.sumOfVehiclesServiced);
+	mvprintw(1, 2, "łącznie: %d", carsServicedSum);
+	// tu reszta
+
+
+
+	refresh();
+
+}
+
+
 int main() {
 	int quit = NO;
 	char screen[HEIGHT][WIDTH];
@@ -1046,6 +1187,13 @@ int main() {
 						}
 						
 					}
+
+					if (quitFromSimulation == TRUE) {
+						showStats(intersection, &statistics);
+						//deleteStats(intersction, statistics);
+
+					}
+
 					nodelay(stdscr, FALSE);
 					break;
 				}
