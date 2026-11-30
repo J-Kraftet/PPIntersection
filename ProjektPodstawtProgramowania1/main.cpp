@@ -7,9 +7,9 @@
 #define YES 1
 #define NO 0
 
-#define WIDTH 50
-#define HEIGHT 20
-#define NUMBER_OF_VEHICLES_TO_SPAWN 10
+#define WIDTH 90
+#define HEIGHT 40
+#define NUMBER_OF_VEHICLES_TO_SPAWN 20
 #define MOVE_DISTANCE -5
 
 #define LIMIT_OF_LANES 4
@@ -717,6 +717,45 @@ vehicle_t generateVehicle(const unsigned int seed, int step) {
 
 }
 
+int countLines(const char* filename) {
+	FILE* file = fopen(filename, "r");
+	if (file == NULL) {
+		return 0;
+	}
+	int laneNumber = 0;
+	int sign;
+	while ((sign = fgetc(file)) != EOF) {
+		if (sign == '\n') {
+			laneNumber++;
+		}
+	}
+
+	fclose(file);
+	return laneNumber;
+}
+
+int saveVehiceToFile(vehicle_t vehicle) {
+	int lineNumber = countLines("vehicles.txt");
+	//if (lineNumber == ) {
+	//	mvprintw(HEIGHT - 1, WIDTH - 25, "ERROR! File can't be opened");
+	//	refresh();
+	//	return 2;
+	//}
+
+	FILE* file = fopen("vehicles.txt", "a");
+	if (file == NULL) {
+		mvprintw(HEIGHT-1, WIDTH - 25, "ERROR! File can't be opened");
+		refresh();
+		return 2;
+	}
+	
+	fprintf(file, "%d: step: %d, type: %d, direction: %d, laneNumber: %d\n", lineNumber, vehicle.stepOfSimulationWhenAppeared, vehicle.type, vehicle.direction_name, vehicle.laneNumber);
+	fclose(file);
+
+	return 1;
+}
+
+
 direction_name_t generateRandomSpawnDirection(const unsigned int seed, probabilityForVehicle probability) {
 	// THERE ARE ONLY 4 DIRECTIONS
 	int probabilitySum = probability.eastEntry + probability.northEntry + probability.westEntry + probability.southEntry;
@@ -865,9 +904,11 @@ int generateNewCarToQueue(intersection_t* intersection, const float seed, int st
 
 		break;
 	}
+
+	saveVehiceToFile(vehicle);
+
 	return 1;
 }
-
 
 int moveTraffic(intersection_t* intersection, direction_name_t directionName, char screen[HEIGHT][WIDTH], statistics_t* statistics) {
 	wait(0.1);
@@ -884,31 +925,28 @@ int moveTraffic(intersection_t* intersection, direction_name_t directionName, ch
 	case NORTH:
 		direction = &intersection->north;
 		antagonistDirection = &intersection->south;
-		directionStatistics = &statistics->north;
+		if (statistics != NULL) directionStatistics = &statistics->north;
 		dirY = 1;
 		break;
 
 	case SOUTH:
 		direction = &intersection->south;
 		antagonistDirection = &intersection->north;
-
-		directionStatistics = &statistics->south;
+		if (statistics != NULL) directionStatistics = &statistics->south;
 		dirY = -1;
 		break;
 
 	case EAST:
 		direction = &intersection->east;
 		antagonistDirection = &intersection->west;
-
-		directionStatistics = &statistics->east;
+		if (statistics != NULL) directionStatistics = &statistics->east;
 		dirX = -1;
 		break;
 
 	case WEST:
 		direction = &intersection->west;
 		antagonistDirection = &intersection->east;
-
-		directionStatistics = &statistics->west;
+		if (statistics != NULL) directionStatistics = &statistics->west;
 		dirX = 1;
 		break;
 
@@ -919,10 +957,32 @@ int moveTraffic(intersection_t* intersection, direction_name_t directionName, ch
 	if (direction->carsQueue == NULL) return 0;
 
 	for (int i = 0; i < direction->entryLanes; i++) {
-		if (i+1 > antagonistDirection->exitLanes) continue;
+		if (i + 1 > antagonistDirection->exitLanes) continue;
 		queue_t* current = direction->carsQueue[i].next;
 
 		while (current != NULL) {
+			if (direction->trafficLights == RED_LIGHT) {
+				int isOnIntersection = 0;
+				switch (directionName) {
+				case NORTH:
+					if (current->vehicle.y >= direction->yCordOfEntry) isOnIntersection = 1;
+					break;
+				case SOUTH:
+					if (current->vehicle.y <= direction->yCordOfEntry) isOnIntersection = 1;
+					break;
+				case EAST:
+					if (current->vehicle.x <= direction->xCordOfEntry) isOnIntersection = 1;
+					break;
+				case WEST:
+					if (current->vehicle.x >= direction->xCordOfEntry) isOnIntersection = 1;
+					break;
+				}
+
+				if (!isOnIntersection) {
+					break;
+				}
+			}
+
 			for (int len = 0; len < current->vehicle.lenght; len++) {
 				int oldX = current->vehicle.x - dirX * len;
 				int oldY = current->vehicle.y - dirY * len;
@@ -969,6 +1029,107 @@ int moveTraffic(intersection_t* intersection, direction_name_t directionName, ch
 
 	return 1;
 }
+
+//int moveTraffic(intersection_t* intersection, direction_name_t directionName, char screen[HEIGHT][WIDTH], statistics_t* statistics) {
+//	wait(0.1);
+//	if (intersection == NULL) return 0;
+//
+//	int moveStep = 5;
+//	int dirX = 0, dirY = 0;
+//	direction_t* direction = NULL;
+//	direction_t* antagonistDirection = NULL;
+//
+//	statistics_for_direction_t* directionStatistics = NULL;
+//
+//	switch (directionName) {
+//	case NORTH:
+//		direction = &intersection->north;
+//		antagonistDirection = &intersection->south;
+//		directionStatistics = &statistics->north;
+//		dirY = 1;
+//		break;
+//
+//	case SOUTH:
+//		direction = &intersection->south;
+//		antagonistDirection = &intersection->north;
+//
+//		directionStatistics = &statistics->south;
+//		dirY = -1;
+//		break;
+//
+//	case EAST:
+//		direction = &intersection->east;
+//		antagonistDirection = &intersection->west;
+//
+//		directionStatistics = &statistics->east;
+//		dirX = -1;
+//		break;
+//
+//	case WEST:
+//		direction = &intersection->west;
+//		antagonistDirection = &intersection->east;
+//
+//		directionStatistics = &statistics->west;
+//		dirX = 1;
+//		break;
+//
+//	default:
+//		return 0;
+//	}
+//
+//	if (direction->carsQueue == NULL) return 0;
+//
+//	for (int i = 0; i < direction->entryLanes; i++) {
+//		if (i+1 > antagonistDirection->exitLanes) continue;
+//		queue_t* current = direction->carsQueue[i].next;
+//
+//		while (current != NULL) {
+//			for (int len = 0; len < current->vehicle.lenght; len++) {
+//				int oldX = current->vehicle.x - dirX * len;
+//				int oldY = current->vehicle.y - dirY * len;
+//
+//				if (oldX >= 0 && oldX < WIDTH && oldY >= 0 && oldY < HEIGHT) {
+//					screen[oldY][oldX] = ' ';
+//				}
+//			}
+//
+//			current->vehicle.x += dirX * moveStep;
+//			current->vehicle.y += dirY * moveStep;
+//
+//			current = current->next;
+//		}
+//
+//		while (direction->carsQueue[i].next != NULL) {
+//			queue_t* firstVehicle = direction->carsQueue[i].next;
+//			int rearX = firstVehicle->vehicle.x - dirX * (firstVehicle->vehicle.lenght - 1);
+//			int rearY = firstVehicle->vehicle.y - dirY * (firstVehicle->vehicle.lenght - 1);
+//
+//			int outOfBounds = 0;
+//			if ((dirX > 0 && rearX >= WIDTH) || (dirX < 0 && rearX < 0) ||
+//				(dirY > 0 && rearY >= HEIGHT) || (dirY < 0 && rearY < 0)) {
+//				outOfBounds = 1;
+//			}
+//
+//			if (!outOfBounds) {
+//				break;
+//			}
+//
+//			if (directionStatistics != NULL) {
+//				directionStatistics->lenghtOfJam[i] -= firstVehicle->vehicle.lenght;
+//				if (directionStatistics->lenghtOfJam[i] < 0) {
+//					directionStatistics->lenghtOfJam[i] = 0;
+//				}
+//				if (directionStatistics->carsInJam[i] > 0) {
+//					directionStatistics->carsInJam[i]--;
+//				}
+//			}
+//
+//			removeFromQueue(&direction->carsQueue[i]);
+//		}
+//	}
+//
+//	return 1;
+//}
 
 void clearTraffic(direction_t* direction, char screen[HEIGHT][WIDTH], direction_name_t directionName) {
 	int deltaX = 0, deltaY = 0;
@@ -1018,6 +1179,9 @@ int updateTraffic(intersection_t* intersection, const float seed, char screen[HE
 			if (intersection->step != 0) {
 				moveTraffic(intersection, NORTH, screen, statistics);
 				moveTraffic(intersection, SOUTH, screen, statistics);
+				moveTraffic(intersection, EAST, screen, statistics);
+				moveTraffic(intersection, WEST, screen, statistics);
+
 				clearTraffic(&intersection->north, screen, NORTH);
 				clearTraffic(&intersection->south, screen, SOUTH);
 
@@ -1036,6 +1200,9 @@ int updateTraffic(intersection_t* intersection, const float seed, char screen[HE
 			if (intersection->step != 0) {
 				moveTraffic(intersection, EAST, screen, statistics);
 				moveTraffic(intersection, WEST, screen, statistics);
+				moveTraffic(intersection, NORTH, screen, statistics);
+				moveTraffic(intersection, SOUTH, screen, statistics);
+
 				clearTraffic(&intersection->east, screen, EAST);
 				clearTraffic(&intersection->west, screen, WEST);
 								
@@ -1211,10 +1378,10 @@ int main() {
 							else if (key == 'q' || key == 'Q') {
 								quitFromSimulation = TRUE;
 							}
-							else {
-								wait(1);
+							//else {
+								//wait(1);
 
-							}
+							//}
 						}
 						
 					}
@@ -1246,7 +1413,6 @@ int main() {
 			}
 		}
 	}
-
 	endwin();
 	return 0;
 }
