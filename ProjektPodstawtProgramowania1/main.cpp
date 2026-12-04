@@ -7,12 +7,12 @@
 #define YES 1
 #define NO 0
 
-#define WIDTH 90
+#define WIDTH 100
 #define HEIGHT 40
 #define NUMBER_OF_VEHICLES_TO_SPAWN 20
 #define MOVE_DISTANCE -5
 
-#define LIMIT_OF_LANES 4
+#define LIMIT_OF_LANES 5
 #define LANE_WIDTH 2
 
 #define VEHICLES_PER_SECOND 0.5
@@ -20,10 +20,6 @@
 
 // CAR, BUS, TRUCK, PRIVILAGED
 #define NUMBER_OF_VEHICLE_TYPES 4
-
-#define RESET "\033[0m"
-#define BOLD "\033[1m"
-#define RED_COLOR "\033[1;31m"
 
 //ENUMS
 
@@ -274,6 +270,12 @@ int setTimeForLights(int axis, intersection_t* intersection) {
 	return 1;
 }
 
+void statsInit(statistics_for_direction_t* dirStats) {
+	dirStats->avgLenghtOfJam = 0;
+	dirStats->sumOfVehiclesServiced = 0;
+	dirStats->sumOfCarsInJam = 0;
+}
+
 int setFirstLights(intersection_t* intersection) {
 	int selected = 0;
 	int ch = 0;
@@ -325,6 +327,11 @@ int silumationConfigurator(int isNew, intersection_t *intersection, probability_
 	intersection->east.name = EAST;
 	intersection->south.name = SOUTH;
 	intersection->west.name = WEST;
+
+	statsInit(&statistics->north);
+	statsInit(&statistics->east);
+	statsInit(&statistics->south);
+	statsInit(&statistics->west);
 
 
 	if (isNew == YES) {
@@ -455,7 +462,7 @@ void setNumberOfLanes(direction_name_t direction, intersection_t *intersection, 
 		}
 		else if (readyNumberExit > 0) {
 			isInputCorrect = YES;
-			entryLanes = readyNumberExit;
+			exitLanes = readyNumberExit;
 		}
 		else break;
 
@@ -578,7 +585,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 				}
 			}
 			else if ((x > intersection->north.minXCordOfEntry && x < intersection->north.maxXCordOfEntry) && x != centrumX && y < intersection->north.yCordOfEntry) {
-				if (x % 2 == 1) {
+				if ((x + (centrumX + 1)) % 2 == 1) {
 					screen[y][x] = '!';
 				}
 				else {
@@ -586,7 +593,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 				}
 			}
 			else if ((x == intersection->north.minXCordOfEntry || x == intersection->north.maxXCordOfEntry) && x != centrumX && y < intersection->north.yCordOfEntry) {
-				if (x % 2 == 1) {
+				if ((x+(centrumX+1)%2) % 2 == 1) {
 					screen[y][x] = '|';
 				}
 				else {
@@ -594,7 +601,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 				}
 			}
 			else if ((x > intersection->south.minXCordOfEntry && x < intersection->south.maxXCordOfEntry) && x != centrumX && y > intersection->south.yCordOfEntry) {
-				if (x % 2 == 1) {
+				if ((x + (centrumX + 1) %2)%2 == 1) {
 					screen[y][x] = '!';
 				}
 				else {
@@ -602,7 +609,7 @@ int generateIntersection(intersection_t* intersection, char screen[HEIGHT][WIDTH
 				}
 			}
 			else if ((x == intersection->south.minXCordOfEntry || x == intersection->south.maxXCordOfEntry) && x != centrumX && y > intersection->south.yCordOfEntry) {
-				if (x % 2 == 1) {
+				if ((x + (centrumX + 1) %2) % 2== 1) {
 					screen[y][x] = '|';
 				}
 				else {
@@ -1038,11 +1045,15 @@ int moveTraffic(intersection_t* intersection, direction_name_t directionName, ch
 
 			if (directionStatistics != NULL) {
 				directionStatistics->lenghtOfJam[i] -= firstVehicle->vehicle.lenght;
+				directionStatistics->numberOfVehiclesServiced[i]++;
+
 				if (directionStatistics->lenghtOfJam[i] < 0) {
 					directionStatistics->lenghtOfJam[i] = 0;
+
 				}
 				if (directionStatistics->carsInJam[i] > 0) {
 					directionStatistics->carsInJam[i]--;
+
 				}
 			}
 
@@ -1157,8 +1168,30 @@ int checkKeys(int* automaticMode, int* quitFromSimulation, int isMidStep) {
 int loadVehiclesFromFile(intersection_t* intersection, FILE* file, statistics_t* statistics) {
 	vehicle_t vehicle;
 	int lineCount;
-	if (fscanf(file, "%d: step: %d, type: %d, direction: %d, laneNumber: %d", &lineCount, &vehicle.stepOfSimulationWhenAppeared, &vehicle.type, &vehicle.direction_name, &vehicle.laneNumber) == 5) {
-		while (vehicle.stepOfSimulationWhenAppeared == intersection->step) {
+	while (fscanf(file, "%d: step: %d, type: %d, direction: %d, laneNumber: %d", &lineCount, &vehicle.stepOfSimulationWhenAppeared, &vehicle.type, &vehicle.direction_name, &vehicle.laneNumber) == 5) {
+		if (vehicle.stepOfSimulationWhenAppeared == intersection->step) {
+			switch (vehicle.type) {
+			case CAR:
+				vehicle.identifier = 'C';
+				vehicle.lenght = 1;
+
+				break;
+			case BUS:
+				vehicle.identifier = 'B';
+				vehicle.lenght = 3;
+
+				break;
+
+			case TRUCK:
+				vehicle.identifier = 'T';
+				vehicle.lenght = 4;
+				break;
+			case PRIVILAGED:
+				vehicle.identifier = 'P';
+				vehicle.lenght = 2;
+				break;
+			}
+
 			switch (vehicle.direction_name) {
 			case NORTH:
 				setCordsForVehicle(&intersection->north, vehicle.laneNumber, &vehicle, statistics);
@@ -1191,11 +1224,39 @@ int loadVehiclesFromFile(intersection_t* intersection, FILE* file, statistics_t*
 			}
 			
 		}
+		else if (vehicle.stepOfSimulationWhenAppeared > intersection->step) {
+			break;
+		}
+		else {
+			return 2;
+		}
+	}
+}
 
+int getNCarsInJam(statistics_for_direction_t dirStats, direction_t direction) {
+	int carsInJamForDirection = 0;
+	for (int i = 0; i < direction.entryLanes; i++) {
+		carsInJamForDirection += dirStats.carsInJam[i];
 	}
-	else {
-		return 2;
-	}
+
+	return carsInJamForDirection;
+}
+
+void updateCurrentStats(statistics_t stats, intersection_t intersection) {
+	int carsInJamNorth = getNCarsInJam(stats.north, intersection.north);
+	int carsInJamEast = getNCarsInJam(stats.east, intersection.east);
+	int carsInJamSouth = getNCarsInJam(stats.south, intersection.south);
+	int carsInJamWest = getNCarsInJam(stats.west, intersection.west);
+
+
+
+	mvprintw(HEIGHT+1, 2, "Number of waiting cars: ");
+	mvprintw(HEIGHT+2, 2, "north lane: %d", carsInJamNorth);
+	mvprintw(HEIGHT+3, 2, "east: %d", carsInJamEast);
+	mvprintw(HEIGHT +4, 2, "south: %d", carsInJamSouth);
+	mvprintw(HEIGHT+5, 2, "west: %d", carsInJamWest);
+
+	refresh();
 }
 
 int updateTraffic(intersection_t* intersection, const float seed, char screen[HEIGHT][WIDTH], int step, probabilityForVehicle probability, statistics_t* statistics, int* automaticMode, int* quitFromSimulation, int isSimulationFromFile, FILE* file) {
@@ -1227,6 +1288,8 @@ int updateTraffic(intersection_t* intersection, const float seed, char screen[HE
 			drawTraffic(&intersection->west, screen, WEST);
 
 			printIntersection(intersection, screen);
+			updateCurrentStats(*statistics, *intersection);
+
 			refresh();
 
 			//if (*automaticMode) {
@@ -1266,6 +1329,8 @@ int updateTraffic(intersection_t* intersection, const float seed, char screen[HE
 
 
 			printIntersection(intersection, screen);
+			updateCurrentStats(*statistics, *intersection);
+
 			refresh();
 
 			//if (*automaticMode) {
@@ -1335,7 +1400,7 @@ int updateLights(intersection_t* intersection, char screen[HEIGHT][WIDTH]) {
 }
 
 int sumStats(direction_t direction, statistics_for_direction_t* dirStats) {
-	int nLanes = direction.entryLanes;
+	int nLanes = direction.entryLanes-1;
 	int nCarsFromDir = 0;
 	int nCarsInJam = 0;
 	int avgLenghtOfJam = 0;
@@ -1348,8 +1413,9 @@ int sumStats(direction_t direction, statistics_for_direction_t* dirStats) {
 	}
 	avgLenghtOfJam = avgLenghtOfJam / direction.entryLanes;
 
-	dirStats->sumOfVehiclesServiced = nCarsFromDir;
-	dirStats->sumOfCarsInJam = nCarsInJam;
+	dirStats->sumOfVehiclesServiced += nCarsFromDir;
+	dirStats->sumOfCarsInJam += nCarsInJam;
+	dirStats->avgLenghtOfJam = avgLenghtOfJam;
 
 	return 1;
 }
@@ -1362,13 +1428,22 @@ int showStats(intersection_t intersection, statistics_t* stats) {
 	sumStats(intersection.north, &stats->north);
 
 	int carsServicedSum = stats->east.sumOfVehiclesServiced + stats->west.sumOfVehiclesServiced + stats->north.sumOfVehiclesServiced + stats->south.sumOfVehiclesServiced;
+
 	mvprintw(1, 2, "Przejechało aut: ");
-	mvprintw(1, 2, "z północnego kierunku: %d", stats->north.sumOfVehiclesServiced);
-	mvprintw(1, 2, "ze wschodniego kierunku: %d", stats->east.sumOfVehiclesServiced);
-	mvprintw(1, 2, "z południowego kierunku: %d", stats->south.sumOfVehiclesServiced);
-	mvprintw(1, 2, "z zachodniego kierunku: %d", stats->west.sumOfVehiclesServiced);
-	mvprintw(1, 2, "łącznie: %d", carsServicedSum);
+	mvprintw(2, 2, "z północnego kierunku: %d", stats->north.sumOfVehiclesServiced);
+	mvprintw(3, 2, "ze wschodniego kierunku: %d", stats->east.sumOfVehiclesServiced);
+	mvprintw(4, 2, "z południowego kierunku: %d", stats->south.sumOfVehiclesServiced);
+	mvprintw(5, 2, "z zachodniego kierunku: %d", stats->west.sumOfVehiclesServiced);
+	mvprintw(6, 2, "łącznie: %d", carsServicedSum);
+	mvprintw(7, 2, "Długość kolejek aut aut: (średnia ze wszystkich pasów)");
+	mvprintw(8, 2, "z północnego kierunku: %d", stats->north.avgLenghtOfJam);
+	mvprintw(9, 2, "ze wschodniego kierunku: %d", stats->east.avgLenghtOfJam);
+	mvprintw(10, 2, "z południowego kierunku: %d", stats->south.avgLenghtOfJam);
+	mvprintw(11, 2, "z zachodniego kierunku: %d", stats->west.avgLenghtOfJam);
+
 	// tu reszta
+	getch();
+
 
 
 
@@ -1551,11 +1626,23 @@ FILE* loadFileInterface() {
 }
 
 int setIntersectionMeta(intersection_t* intersection, FILE* file) {
+	intersection->north.name = NORTH;
+	intersection->east.name = EAST;
+	intersection->south.name = SOUTH;
+	intersection->west.name = WEST;
+
+	//tych danych nie wykorzystujemy
+	int number, step, type, direction, laneNumber;
+	while (fscanf(file, " %d: step: %d, type: %d, direction: %d, laneNumber: %d", &number, &step, &type, &direction, &laneNumber) == 5) {
+		//NIC
+		//przewijamy na koniec linijek ze wczytywaniem aut
+	}
+
 	int axis;
 	if (fscanf(file, "north: entry: %d exit: %d, east: entry: %d exit: %d, south: entry: %d exit: %d, west: entry: %d exit: %d, north-south: timeForGreen: %d, timeForRed: %d, west-east: timeForGreen: %d timeForRed: %d, firstAxis: %d",
 		&intersection->north.entryLanes, &intersection->north.exitLanes, &intersection->east.entryLanes, &intersection->east.exitLanes,
 		&intersection->south.entryLanes, &intersection->south.exitLanes, &intersection->west.entryLanes, &intersection->west.exitLanes,
-		&intersection->north.timeForGreenLight, &intersection->north.timeForRedLight, &intersection->west.timeForGreenLight, &intersection->west.timeForRedLight, &axis) != 20) {
+		&intersection->north.timeForGreenLight, &intersection->north.timeForRedLight, &intersection->west.timeForGreenLight, &intersection->west.timeForRedLight, &axis) != 13) {
 		return 2;
 	}
 
@@ -1582,11 +1669,19 @@ int setIntersectionMeta(intersection_t* intersection, FILE* file) {
 		break;
 	}
 
+	rewind(file);
 	return 0;
 }
 
+
+
 FILE* loadOldConfiguration(intersection_t* intersection, statistics_t* statistics) {
 	FILE* file = loadFileInterface();
+	statsInit(&statistics->north);
+	statsInit(&statistics->east);
+	statsInit(&statistics->south);
+	statsInit(&statistics->west);
+
 	setIntersectionMeta(intersection, file);
 
 	setNumberOfLanes(NORTH, intersection, statistics, intersection->north.entryLanes, intersection->north.exitLanes);
@@ -1606,6 +1701,8 @@ FILE* createIntersection(intersection_t* intersection, statistics_t* statistics,
 
 	generateIntersection(intersection, screen);
 	printIntersection(intersection, screen);
+	updateCurrentStats(*statistics, *intersection);
+
 
 	return file;
 
@@ -1618,7 +1715,11 @@ int playSimulation(intersection_t* intersection, statistics_t* statistics) {
 
 	int quit = FALSE;
 	while (!quit) {
+		updateCurrentStats(*statistics, *intersection);
+		 
 		printIntersection(intersection, screen);
+		updateCurrentStats(*statistics, *intersection);
+
 		nodelay(stdscr, TRUE);
 		int quitFromSimulation = FALSE;
 		int automaticMode = FALSE;
@@ -1645,8 +1746,14 @@ int playSimulation(intersection_t* intersection, statistics_t* statistics) {
 			saveIntersectionMeta(intersection);
 			showStats(*intersection, statistics); //przetestuj to
 			//deleteStats(intersction, statistics);
+			getch();
+			quit = TRUE;
 
 		}
+	}
+
+	if (file != NULL) {
+		fclose(file);
 	}
 	
 	// trzeba sprawdzić długośc pliku i odtwarzać tak długo jak dlugi jest plik
@@ -1675,13 +1782,72 @@ int loadScenario(intersection_t* intersection, statistics_t* statistics) {
 
 }
 
+int deleteStats(statistics_t* statistics) {
+	free(statistics->north.numberOfVehiclesServiced);
+	free(statistics->north.carsInJam);
+	free(statistics->north.lenghtOfJam);
+	statistics->north.carsInJam = 0;
+	statistics->north.lenghtOfJam = 0;
+	statistics->north.numberOfVehiclesServiced = 0;
 
+	free(statistics->east.numberOfVehiclesServiced);
+	free(statistics->east.carsInJam);
+	free(statistics->east.lenghtOfJam);
+	statistics->east.carsInJam = 0;
+	statistics->east.lenghtOfJam = 0;
+	statistics->east.numberOfVehiclesServiced = 0;
+
+	free(statistics->west.numberOfVehiclesServiced);
+	free(statistics->west.carsInJam);
+	free(statistics->west.lenghtOfJam);
+	statistics->west.carsInJam = 0;
+	statistics->west.lenghtOfJam = 0;
+	statistics->west.numberOfVehiclesServiced = 0;
+
+	free(statistics->south.numberOfVehiclesServiced);
+	free(statistics->south.carsInJam);
+	free(statistics->south.lenghtOfJam);
+	statistics->south.carsInJam = 0;
+	statistics->south.lenghtOfJam = 0;
+	statistics->south.numberOfVehiclesServiced = 0;
+
+	return 0;
+}
+
+int cleanUpCarsFromQueue(direction_t* direction) {
+	for (int i = 0; i < direction->entryLanes; i++) {
+		while (direction->carsQueue[i].next != NULL) {
+			removeFromQueue(&direction->carsQueue[i]);
+		}
+	}
+	return 1;
+}
+
+int freeDirectionsQueues(intersection_t* intersection) {
+	cleanUpCarsFromQueue(&intersection->north);
+	cleanUpCarsFromQueue(&intersection->east);
+	cleanUpCarsFromQueue(&intersection->south);
+	cleanUpCarsFromQueue(&intersection->west);
+
+	free(intersection->north.carsQueue);
+	free(intersection->east.carsQueue);
+	free(intersection->south.carsQueue);
+	free(intersection->west.carsQueue);
+
+	intersection->north.carsQueue = NULL;
+	intersection->east.carsQueue = NULL;
+	intersection->south.carsQueue = NULL;
+	intersection->west.carsQueue = NULL;
+
+	return 1;
+}
 
 
 int main() {
 	int quit = NO;
 	char screen[HEIGHT][WIDTH];
 	initscr();
+	resize_term(HEIGHT*1.5, WIDTH*1.5);
 	noecho();
 	cbreak();
 	curs_set(0);
@@ -1708,13 +1874,15 @@ int main() {
 				if (!isSimulationConfigured) return 1;
 				isInterssectionGenerated = generateIntersection(&intersection, screen);
 				isInterssectionPrinted = printIntersection(&intersection, screen);
+				updateCurrentStats(statistics, intersection);
+
 				if (!isInterssectionPrinted) {
 					endwin();
 					return 1;
 				}
 				seed = generateSeed();
 				srand(seed);
-
+				// gdzieś create new vehicle
 					
 				nodelay(stdscr, TRUE);
 				quitFromSimulation = FALSE;
@@ -1739,7 +1907,10 @@ int main() {
 				if (quitFromSimulation == TRUE) {
 					saveIntersectionMeta(&intersection);
 					showStats(intersection, &statistics); //przetestuj to
-					//deleteStats(intersction, statistics);
+					deleteStats(&statistics);
+					freeDirectionsQueues(&intersection);
+					//NIEDZIALAJASTATYSTYKI
+
 
 				}
 				
