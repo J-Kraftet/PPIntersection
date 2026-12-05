@@ -138,7 +138,24 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="configuration.cpp" />
+    <ClCompile Include="intersetion.cpp" />
+    <ClCompile Include="loadScenario.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="queue.cpp" />
+    <ClCompile Include="stats.cpp" />
+    <ClCompile Include="traffic.cpp" />
+    <ClCompile Include="vehicles.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="configuration.h" />
+    <ClInclude Include="intersection.h" />
+    <ClInclude Include="loadScenario.h" />
+    <ClInclude Include="queue.h" />
+    <ClInclude Include="stats.h" />
+    <ClInclude Include="structures.h" />
+    <ClInclude Include="traffic.h" />
+    <ClInclude Include="vehicles.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
